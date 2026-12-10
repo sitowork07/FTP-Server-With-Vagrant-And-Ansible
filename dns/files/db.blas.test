@@ -1,0 +1,13 @@
+$TTL    604800
+@       IN      SOA     dns.blas.test. admin.blas.test. (
+                        2026112303      ; Serial
+                        604800          ; Refresh
+                        86400           ; Retry
+                        2419200         ; Expire
+                        604800 )        ; Negative Cache TTL
+;
+@       IN      NS      dns.blas.test.
+dns     IN      A       192.168.57.5
+negocio IN      A       192.168.57.7
+www     IN      CNAME   negocio
+ftp     IN      CNAME   negocio

@@ -1,0 +1,3 @@
+.vagrant/
+vault_pass.txt
+ftp/vars/vault.yml

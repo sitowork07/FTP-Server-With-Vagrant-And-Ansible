@@ -1,0 +1,5 @@
+options {
+    directory "/var/cache/bind";
+    recursion yes;
+    allow-recursion { localhost; 192.168.57.0/24; };
+};

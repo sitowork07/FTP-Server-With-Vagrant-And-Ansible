@@ -1,0 +1,144 @@
+---
+- name: Provision the FTP server
+  hosts: negocio
+  become: true
+  vars:
+    cert_dir: "/etc/ssl/ftp"
+    domain_name: "blas.test"
+  vars_files:
+    - vars/vault.yml
+
+  tasks:
+    - name: Install vsftpd and cryptography dependencies
+      ansible.builtin.apt:
+        name:
+          - vsftpd
+          - python3-cryptography
+        state: present
+        update_cache: true
+
+    - name: Create FTP users group
+      ansible.builtin.group:
+        name: ftpusers
+        state: present
+
+    - name: Create web publishing group
+      ansible.builtin.group:
+        name: webpublish
+        state: present
+
+    - name: Create FTP users
+      ansible.builtin.user:
+        name: "{{ item }}"
+        groups: ftpusers
+        append: true
+        create_home: true
+        shell: /bin/bash
+        password: "{{ ftp_password_hashes[item] }}"
+        state: present
+      loop:
+        - juan
+        - ana
+
+    - name: Add ana to the web publishing group
+      ansible.builtin.user:
+        name: ana
+        groups: webpublish
+        append: true
+
+    - name: Prepare the document root for ana's publishing
+      ansible.builtin.file:
+        path: /var/www/html
+        state: directory
+        owner: root
+        group: webpublish
+        mode: "2775"
+
+    - name: Grant the webpublish group permissions on the test page
+      ansible.builtin.file:
+        path: /var/www/html/index.html
+        owner: root
+        group: webpublish
+        mode: "0664"
+        state: file
+      ignore_errors: true
+
+    - name: Create certificates directory
+      ansible.builtin.file:
+        path: "{{ cert_dir }}"
+        state: directory
+        mode: '0755'
+
+    - name: Generate RSA private key
+      community.crypto.openssl_privatekey:
+        path: "{{ cert_dir }}/{{ domain_name }}.key"
+        type: RSA
+        size: 2048
+        mode: '0600'
+
+    - name: Generate Certificate Signing Request (CSR)
+      community.crypto.openssl_csr_pipe:
+        privatekey_path: "{{ cert_dir }}/{{ domain_name }}.key"
+        common_name: "{{ domain_name }}"
+        organization_name: "My Company"
+        subject_alt_name:
+          - "DNS:{{ domain_name }}"
+          - "DNS:ftp.{{ domain_name }}"
+          - "DNS:www.{{ domain_name }}"
+      register: csr
+
+    - name: Generate self-signed X.509 certificate
+      community.crypto.x509_certificate:
+        path: "{{ cert_dir }}/{{ domain_name }}.crt"
+        privatekey_path: "{{ cert_dir }}/{{ domain_name }}.key"
+        csr_content: "{{ csr.csr }}"
+        provider: selfsigned
+        selfsigned_not_after: "+365d" # Valid for 1 year
+        mode: '0644' 
+
+    - name: Copy the list of non-chrooted users
+      ansible.builtin.copy:
+        src: files/vsftpd.chroot_list
+        dest: /etc/vsftpd.chroot_list
+        owner: root
+        group: root
+        mode: "0644"
+      notify: Restart vsftpd
+
+    - name: Create per-user configuration directory
+      ansible.builtin.file:
+        path: /etc/vsftpd/user_conf
+        state: directory
+        owner: root
+        group: root
+        mode: "0755"
+
+    - name: Set /var/www/html as ana's FTP root
+      ansible.builtin.copy:
+        src: files/ana
+        dest: /etc/vsftpd/user_conf/ana
+        owner: root
+        group: root
+        mode: "0644"
+      notify: Restart vsftpd
+
+    - name: Copy vsftpd configuration
+      ansible.builtin.copy:
+        src: files/vsftpd.conf
+        dest: /etc/vsftpd.conf
+        owner: root
+        group: root
+        mode: "0644"
+      notify: Restart vsftpd
+
+    - name: Enable and start vsftpd
+      ansible.builtin.service:
+        name: vsftpd
+        enabled: true
+        state: started
+
+  handlers:
+    - name: Restart vsftpd
+      ansible.builtin.service:
+        name: vsftpd
+        state: restarted
